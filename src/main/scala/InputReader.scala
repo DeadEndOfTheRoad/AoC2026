@@ -10,9 +10,9 @@ class InputReader extends Module {
   })
 
   // [EDIT] Write the value that convert.py outputs
-  val depth = 7
+  val depth = 1004
 
-  val memory = SyncReadMem(depth, UInt(8.W))
+  val memory = SyncReadMem(depth, UInt(16.W))
   loadMemoryFromFileInline(memory, "inputs/input.hex")
 
   // Counts issued reads. Can also represent depth.

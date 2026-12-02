@@ -13,12 +13,12 @@ class Solver(maxNumber: Int = 6) extends Module {
 
   
 
-  // [EDIT] Maximum number in input (8.W means maximum answer can be 255, else it overflows)
-  val count_mem = SyncReadMem(maxNumber, UInt(8.W))
+  // [EDIT] Maximum number in input (16.W means maximum frequency can be 65535, else it overflows)
+  val count_mem = SyncReadMem(maxNumber, UInt(16.W))
   loadMemoryFromFileInline(count_mem, "inputs/count_zero.hex")
 
   val value = RegInit(0.U(32.W))
-  val newCount = WireDefault(0.U(8.W))
+  val newCount = WireDefault(0.U(16.W))
 
   object State extends ChiselEnum {
     val Start, ReadCount, WriteCount, Wait, Scan, Output = Value

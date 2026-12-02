@@ -19,4 +19,4 @@ target/
 /transcript
 *.wlf#
 /inputs/
-
+vsim.wlf
