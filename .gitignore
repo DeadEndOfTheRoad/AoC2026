@@ -1,0 +1,22 @@
+# sbt, Metals, and editor metadata
+target/
+.bloop/
+.bsp/
+.metals/
+.settings/
+.project
+.vscode/
+/project/project/
+/project/metals.sbt
+
+# Generated RTL Questa output
+/generated/
+/generated_synth/
+/src/main/scala/GenerateSynth.scala
+/work/
+/modelsim.ini
+/.library_mapping.xml
+/transcript
+*.wlf#
+/inputs/
+
