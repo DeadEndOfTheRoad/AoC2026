@@ -4,17 +4,14 @@ module tb;
 
   logic clock = 0;
   logic reset = 1;
-
-  logic ready = 1;
-  wire valid;
+  wire done;
   wire [127:0] result;
 
   Top dut (
     .clock(clock),
     .reset(reset),
-    .io_out_ready(ready),
-    .io_out_valid(valid),
-    .io_out_bits(result)
+    .io_done(done),
+    .io_out(result)
   );
 
   // Toggle every 5 ns: one complete clock cycle is 10 ns.
@@ -28,7 +25,7 @@ module tb;
 
   always @(posedge clock) begin
     if (!reset) begin
-      if (valid && ready) begin
+      if (done) begin
         $display("Result = %0d", result);
         $finish;
       end
@@ -37,7 +34,7 @@ module tb;
 
   // Prevent a broken circuit from running forever.
   initial begin
-    #100000;
+    #1000000;
     $fatal(1, "Simulation timed out");
   end
 

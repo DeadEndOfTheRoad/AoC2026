@@ -37,7 +37,7 @@ module tb;
 
   // Prevent a broken circuit from running forever.
   initial begin
-    #1000000;
+    #100000;
     $fatal(1, "Simulation timed out");
   end
 

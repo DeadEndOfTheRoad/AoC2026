@@ -20,3 +20,4 @@ target/
 *.wlf#
 /inputs/
 vsim.wlf
+vish_stacktrace.vstf

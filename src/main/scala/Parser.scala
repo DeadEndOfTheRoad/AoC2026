@@ -3,79 +3,53 @@ package aoc
 import chisel3._
 import chisel3.util._
 
-class Parser extends Module {
+class Parser(gridLength: Int = 5) extends Module {
   val io = IO(new Bundle {
-    val in = Flipped(Decoupled(UInt(8.W)))
-    val out = Decoupled(UInt(32.W))
+    val in = Flipped(Decoupled(UInt((gridLength * 8).W)))
+    val in_done = Input(Bool())
+    val writeData = Output(UInt(gridLength.W))
+    val writeRowAddr = Output(UInt(log2Ceil(gridLength).W))
+    val writeEnable = Output(Bool())
     val done = Output(Bool())
   })
 
   object State extends ChiselEnum {
-    val Start, Send, Wait, Stop = Value
+    val Start, Store, Done = Value
   }
-
   val state = RegInit(State.Start)
 
-  val char = WireDefault(0.U(32.W))
-  var value = RegInit(0.U(32.W))
+  val value = RegInit(0.U((gridLength * 8).W))
+  val rowIdx = RegInit(0.U(log2Ceil(gridLength).W))
 
-  val isNewline = value === 10.U
-  val isEnd = value === "hFF".U(8.W)
+  val valueBits = VecInit((0 until gridLength).reverse.map { i =>
+    value(8*i + 7, 8*i) === "h23".U
+  }).asUInt
 
-  switch(io.in.bits) {
-    is('r'.toInt.U(8.W)) {
-      char := 0.U
-    }
-    is('o'.toInt.U(8.W)) {
-      char := 1.U
-    }
-    is('y'.toInt.U(8.W)) {
-      char := 2.U
-    }
-    is('g'.toInt.U(8.W)) {
-      char := 3.U
-    }
-    is('b'.toInt.U(8.W)) {
-      char := 4.U
-    }
-    is('v'.toInt.U(8.W)) {
-      char := 5.U
-    }
-    is("hFF".U) {
-      char := "hFF".U
-    }
-  }
+  io.writeData := valueBits
+  io.writeRowAddr := rowIdx
+  io.writeEnable := false.B
+  io.in.ready := (state === State.Start) || (state === State.Store)
+  io.done := state === State.Done
 
-  io.in.ready :=
-    ((state === State.Start) || (state === State.Send) || (state === State.Wait)) && io.out.ready
-
-  io.out.valid := ((state === State.Send) || (state === State.Wait)) && !isNewline && !isEnd
-  io.done := (state === State.Stop) || isEnd
-  io.out.bits := value
-
-  // State transitions
   switch(state) {
     is(State.Start) {
       when(io.in.fire) {
-        value := char
-        state := State.Send
+        value := io.in.bits
+        state := State.Store
       }
     }
 
-    is(State.Send) {
+    is(State.Store) {
       when(io.in.fire) {
-        value := char
-      }.elsewhen(isEnd) {
-        state := State.Stop
-      }.otherwise{
-        state := State.Wait
-      }
-    }
-
-    is(State.Wait) {
-      when(io.in.fire) {
-        value := char
-        state := State.Send
+        io.writeEnable := true.B
+        rowIdx := rowIdx + 1.U
+        value := io.in.bits
+      }.elsewhen(io.in_done) {
+        state := State.Done
+      }.otherwise {
+        io.writeEnable := true.B
+        rowIdx := rowIdx + 1.U
+        state := State.Start
       }
     }
   }

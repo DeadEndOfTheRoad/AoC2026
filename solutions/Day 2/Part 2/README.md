@@ -11,6 +11,7 @@ py convert.py
 ```
 
 Set `InputReader`'s memory depth to the number printed by `convert.py`.
+Set `InputReader`'s `inputWidth`to 8 
 
 ```powershell
 py zero.py 6

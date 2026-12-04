@@ -1,29 +1,33 @@
+
 package aoc
 
 import chisel3._
 import chisel3.util._
 import chisel3.util.experimental.loadMemoryFromFileInline
 
-class InputReader extends Module {
+class InputReader(inputWidth: Int = 40) extends Module {
+  require(inputWidth >= 8 && inputWidth % 8 == 0)
+
   val io = IO(new Bundle {
-    val out = Decoupled(UInt(8.W))
+    val out = Decoupled(UInt(inputWidth.W))
+    val done = Output(Bool())
   })
 
-  // [EDIT] Write the value that convert.py outputs
-  val depth = 1004
+  val depth = 142
 
-  val memory = SyncReadMem(depth, UInt(16.W))
+  val memory = SyncReadMem(depth, UInt(inputWidth.W))
   loadMemoryFromFileInline(memory, "inputs/input.hex")
 
-  // Counts issued reads. Can also represent depth.
   val nextAddress =
     RegInit(0.U(log2Ceil(depth + 1).W))
 
   val finishedFetching = RegInit(false.B)
+  val doneReg = RegInit(false.B)
 
-  // Three bytes of buffering, with ready/valid interfaces.
+  io.done := doneReg
+
   val buffer = Module(new Queue(
-    UInt(8.W),
+    UInt(inputWidth.W),
     entries = 3,
     pipe = false,
     flow = false
@@ -31,40 +35,59 @@ class InputReader extends Module {
 
   io.out <> buffer.io.deq
 
-  // Declared first; its controlling expression comes below.
   val issueRead = Wire(Bool())
 
   val memoryData = memory.read(nextAddress, issueRead)
 
-  // A read issued in the previous cycle returns this cycle.
+  // Response from previous cycle's read request.
   val responseValid = RegNext(issueRead, false.B)
 
+  // Detect FF in any byte of the returned word.
+  val byteAnds = VecInit((0 until (inputWidth / 8)).map { i =>
+    memoryData(8*i + 7, 8*i).andR
+  })
+
+  val markerReturning =
+    responseValid && byteAnds.asUInt.orR
+
+  // IMPORTANT: Always enqueue the returning word,
+  // including the word containing FF.
   buffer.io.enq.valid := responseValid
   buffer.io.enq.bits := memoryData
 
-  // Count stored bytes plus the returning byte's reservation.
+  // Reserve space for outstanding memory responses.
   val reserved = buffer.io.count +& responseValid.asUInt
   val roomForRead = reserved < 3.U
-
-  val markerReturning =
-    responseValid && (memoryData === "hFF".U(8.W))
 
   issueRead :=
     !reset.asBool &&
     !finishedFetching &&
     !markerReturning &&
     (nextAddress < depth.U) &&
-    roomForRead 
+    roomForRead
 
   when(issueRead) {
     nextAddress := nextAddress + 1.U
   }
 
+  // Stop fetching immediately after detecting FF.
   when(markerReturning) {
     finishedFetching := true.B
   }
 
-  // Every returning byte must have somewhere to go.
+  // Detect FF in the packet currently being output.
+  val outputByteAnds = VecInit((0 until (inputWidth / 8)).map { i =>
+    io.out.bits(8*i + 7, 8*i).andR
+  })
+
+  val outputHasFF = outputByteAnds.asUInt.orR
+
+  // Assert done one clock cycle after the FF packet
+  // successfully transfers to the downstream module.
+  when(io.out.fire && outputHasFF) {
+    doneReg := true.B
+  }
+
   when(responseValid) {
     assert(buffer.io.enq.ready)
   }

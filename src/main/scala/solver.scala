@@ -4,109 +4,90 @@ import chisel3._
 import chisel3.util._
 import chisel3.util.experimental.loadMemoryFromFileInline
 
-class Solver(maxNumber: Int = 6) extends Module {
+class Solver(gridLength: Int = 5) extends Module {
   val io = IO(new Bundle {
-    val in = Flipped(Decoupled(UInt(32.W)))
-    val done = Input(Bool())
-    val out = Decoupled(UInt(128.W))
+    val in_done = Input(Bool())
+    val readRowData = Input(UInt(gridLength.W))
+    val readRowAddr = Output(UInt(log2Ceil(gridLength).W))
+    val readColData = Input(UInt(gridLength.W))
+    val readColAddr = Output(UInt(log2Ceil(gridLength).W))
+    val readDiagData = Input(UInt(gridLength.W))
+    val readDiagAddr = Output(UInt(log2Ceil(gridLength).W)) 
+    val done = Output(Bool())
+    val out = Output(UInt(128.W))
   })
 
-  
-
-  // [EDIT] Maximum number in input (16.W means maximum frequency can be 65535, else it overflows)
-  val count_mem = SyncReadMem(maxNumber, UInt(16.W))
-  loadMemoryFromFileInline(count_mem, "inputs/count_zero.hex")
-
-  val value = RegInit(0.U(32.W))
-  val newCount = WireDefault(0.U(16.W))
-
   object State extends ChiselEnum {
-    val Start, ReadCount, WriteCount, Wait, Scan, Output = Value
+    val Start, Solve, Output = Value
   }
-
   val state = RegInit(State.Start)
-  val scanAddress = RegInit(1.U(32.W))
+  
+  val rowIdx = RegInit(0.U(log2Ceil(gridLength).W))
+  val colIdx = RegInit(0.U(log2Ceil(gridLength).W))
+  val diagIdx = RegInit(0.U(log2Ceil(gridLength).W))
+  val validIdx = RegInit(false.B)
 
-  io.in.ready :=
-    (state === State.Start) || (state === State.WriteCount) || (state === State.Wait)
+  val row = RegInit(0.U(gridLength.W))
+  val col = RegInit(0.U(gridLength.W))
+  val diag = RegInit(0.U(gridLength.W))
+  val prevRowIdx = RegNext(rowIdx)
+  val prevColIdx = RegNext(colIdx)
+  val validLines = RegNext(validIdx)
 
-
-  val readAddress = WireDefault(0.U(32.W))
-  val readEnable = WireDefault(false.B)
-  val count = count_mem.read(
-    readAddress,
-    readEnable
-  )
-  val scanValue = RegNext(scanAddress, 0.U(32.W))
-  val readValid = RegNext(readEnable, false.B);
-
-  val writeEnable = WireDefault(false.B)
-  when(writeEnable) {
-    count_mem.write(value, newCount)
-  }
+  val squaresFound = RegInit(0.U(gridLength.W))
+  val validFound = RegNext(validLines)
 
   val sum = RegInit(0.U(32.W))
 
-  val seenNonzero = RegInit(false.B)
-  val toSubtract = seenNonzero || count.orR
+  val sRow = row >> prevColIdx
+  val sCol = col >> prevRowIdx
+  val sDiag = WireDefault(0.U(gridLength.W))
+  sDiag := Mux(prevColIdx >= prevRowIdx,
+    (diag & (Fill(gridLength, 1.U(1.W)) >> (prevColIdx - prevRowIdx))) >> prevRowIdx,
+    diag >> prevRowIdx
+  )
 
-  io.out.bits := sum
-  io.out.valid := state === State.Output
+  io.readRowAddr := Mux(validIdx, rowIdx, 0.U)
+  io.readColAddr := Mux(validIdx, colIdx, 0.U)
+  io.readDiagAddr := Mux(validIdx, diagIdx, 0.U)
+  io.out := sum
+  io.done := state === State.Output
 
   // State transitions
   switch(state) {
     is(State.Start) {
-      when(io.in.fire) {
-        value := io.in.bits
-        state := State.ReadCount
+      when(io.in_done) {
+        state := State.Solve
+        validIdx := true.B 
       }
     }
 
-    is(State.ReadCount) {
-      readAddress := value
-      readEnable := true.B
-      state := State.WriteCount
-    }
+    is(State.Solve) {
+      when(validIdx) {
+        row := io.readRowData
+        col := io.readColData
+        diag := io.readDiagData
 
-    is(State.WriteCount) {
-      newCount := count + 1.U;
-      writeEnable := true.B
-      when(io.in.fire && !io.done) {
-        value := io.in.bits
-        state := State.ReadCount
-      }.elsewhen(io.done) {
-        state := State.Scan
-      }.otherwise{
-        state := State.Wait
-      }
-    }
-
-    is(State.Wait) {
-      when(io.in.fire && !io.done) {
-        value := io.in.bits
-        state := State.ReadCount
-      }.elsewhen(io.done) {
-        state := State.Scan
-      }
-    }
-
-    is(State.Scan) {
-      readAddress := scanAddress
-      readEnable := true.B
-      scanAddress := Mux(scanAddress === (maxNumber - 1).U, 0.U, scanAddress + 1.U)
-      
-
-      when(readValid) {
-        sum := sum + Mux(count.orR, (count << 2)  + (count << 1), 0.U) - Mux(toSubtract, scanValue.orR, 0.U)
-        seenNonzero := toSubtract
+        colIdx  := Mux(colIdx === (gridLength - 2).U, 0.U, colIdx + 1.U)
+        rowIdx  := rowIdx + (colIdx === (gridLength - 2).U).asUInt
+        diagIdx := Mux(diagIdx === (gridLength - 1).U, 0.U, diagIdx + 1.U)
       }
 
-      when(readValid && (scanAddress === 1.U)) {
+      when(validLines) {
+        squaresFound := sRow & sCol & sDiag
+      }
+
+      when(validFound) {
+        sum := sum + Mux(squaresFound(0), PopCount(squaresFound(gridLength - 1, 1)), 0.U)
+      }
+
+      when((rowIdx === (gridLength - 2).U) && (colIdx === (gridLength - 2).U)) {
+        validIdx := false.B
+      }
+
+      when(!validIdx && !validLines && !validFound) {
         state := State.Output
       }
     }
   }
-
-
-
 }
